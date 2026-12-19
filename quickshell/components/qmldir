@@ -8,7 +8,6 @@ AndroidStatusCard 1.0 AndroidStatusCard.qml
 WifiCard 1.0 WifiCard.qml
 MediaCard 1.0 MediaCard.qml
 CalendarCard 1.0 CalendarCard.qml
-AgendaCard 1.0 AgendaCard.qml
 WidgetsDrawerContent 1.0 WidgetsDrawerContent.qml
 NotificationsDrawerContent 1.0 NotificationsDrawerContent.qml
 QuickSettingsDrawerContent 1.0 QuickSettingsDrawerContent.qml

@@ -5,9 +5,9 @@ Standalone dotfiles repository extracted (with full git history) from [`termux_r
 ## Layout
 
 - `hypr/` — Hyprland Lua config (`hyprland.lua` for `hypr-android`)
-- `quickshell/` — Quickshell Wayland/Hyprland/X11 configs, launchers, and QML `components/`
+- `quickshell/` — Quickshell Wayland/Hyprland configs, launchers, and QML `components/`
 - `wayland/` — Sway, SwayFX, Foot, and Wayland session launchers
-- `x11/` — bspwm, sxhkd, polybar, rofi, Chromium/Firefox, GTK, cursors, Xresources
+- `gui/` — shared rofi, Chromium/Firefox, and cursor theme configs
 - `nvim/` — Neovim plugin specs
 - `shell/` — Starship prompt config
 - `tmux/` — `tmux.conf`
