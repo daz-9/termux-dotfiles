@@ -47,8 +47,6 @@ ShellRoot {
     property bool quickSettingsOpen: false
     property bool quickSettingsActive: false
     property bool quickSettingsEverOpened: false
-    property bool drawersPrewarmed: false
-    property bool backdropActive: false
     readonly property alias hub: widgetHub
 
     function syncDesktopStates(next) {
@@ -79,12 +77,10 @@ ShellRoot {
             closeSession();
             closeNotifications();
             closeQuickSettings();
-            widgetsCloseTimer.stop();
             if (widgetsLoader.status !== Loader.Ready) widgetsLoader.asynchronous = false;
             root.widgetsEverOpened = true;
             root.widgetsActive = true;
             root.widgetsOpen = true;
-            root.backdropActive = true;
             hub.onWidgetsOpened();
         }
     }
@@ -92,7 +88,7 @@ ShellRoot {
     function closeWidgets() {
         if (!root.widgetsOpen && !root.widgetsActive) return;
         root.widgetsOpen = false;
-        widgetsCloseTimer.restart();
+        root.widgetsActive = false;
     }
 
     function toggleNotifications() {
@@ -102,12 +98,10 @@ ShellRoot {
             closeSession();
             closeWidgets();
             closeQuickSettings();
-            notifsCloseTimer.stop();
             if (notifsLoader.status !== Loader.Ready) notifsLoader.asynchronous = false;
             root.notifsEverOpened = true;
             root.notifsActive = true;
             root.notifsOpen = true;
-            root.backdropActive = true;
             hub.onNotifsOpened();
         }
     }
@@ -115,7 +109,7 @@ ShellRoot {
     function closeNotifications() {
         if (!root.notifsOpen && !root.notifsActive) return;
         root.notifsOpen = false;
-        notifsCloseTimer.restart();
+        root.notifsActive = false;
     }
 
     function toggleSession() {
@@ -125,17 +119,15 @@ ShellRoot {
             closeWidgets();
             closeNotifications();
             closeQuickSettings();
-            sessionCloseTimer.stop();
             root.sessionActive = true;
             root.sessionOpen = true;
-            root.backdropActive = true;
         }
     }
 
     function closeSession() {
         if (!root.sessionOpen && !root.sessionActive) return;
         root.sessionOpen = false;
-        sessionCloseTimer.restart();
+        root.sessionActive = false;
     }
 
     function toggleQuickSettings() {
@@ -145,12 +137,10 @@ ShellRoot {
             closeWidgets();
             closeNotifications();
             closeSession();
-            quickSettingsCloseTimer.stop();
             if (quickSettingsLoader.status !== Loader.Ready) quickSettingsLoader.asynchronous = false;
             root.quickSettingsEverOpened = true;
             root.quickSettingsActive = true;
             root.quickSettingsOpen = true;
-            root.backdropActive = true;
             hub.onQuickSettingsOpened();
         }
     }
@@ -158,7 +148,7 @@ ShellRoot {
     function closeQuickSettings() {
         if (!root.quickSettingsOpen && !root.quickSettingsActive) return;
         root.quickSettingsOpen = false;
-        quickSettingsCloseTimer.restart();
+        root.quickSettingsActive = false;
     }
 
     function closeAllMenus() {
@@ -183,57 +173,17 @@ ShellRoot {
         repeat: false
         onTriggered: {
             root.widgetsEverOpened = true;
-            root.notifsEverOpened = true;
+            quickSettingsPrewarmTimer.start();
+        }
+    }
+
+    Timer {
+        id: quickSettingsPrewarmTimer
+        interval: 700
+        running: false
+        repeat: false
+        onTriggered: {
             root.quickSettingsEverOpened = true;
-            root.drawersPrewarmed = true;
-        }
-    }
-
-    Timer {
-        id: widgetsCloseTimer
-        interval: 220
-        repeat: false
-        onTriggered: {
-            if (!root.widgetsOpen) {
-                root.widgetsActive = false;
-                if (!root.sessionActive && !root.notifsActive && !root.quickSettingsActive) root.backdropActive = false;
-            }
-        }
-    }
-
-    Timer {
-        id: notifsCloseTimer
-        interval: 220
-        repeat: false
-        onTriggered: {
-            if (!root.notifsOpen) {
-                root.notifsActive = false;
-                if (!root.sessionActive && !root.widgetsActive && !root.quickSettingsActive) root.backdropActive = false;
-            }
-        }
-    }
-
-    Timer {
-        id: sessionCloseTimer
-        interval: 190
-        repeat: false
-        onTriggered: {
-            if (!root.sessionOpen) {
-                root.sessionActive = false;
-                if (!root.widgetsActive && !root.notifsActive && !root.quickSettingsActive) root.backdropActive = false;
-            }
-        }
-    }
-
-    Timer {
-        id: quickSettingsCloseTimer
-        interval: 220
-        repeat: false
-        onTriggered: {
-            if (!root.quickSettingsOpen) {
-                root.quickSettingsActive = false;
-                if (!root.widgetsActive && !root.notifsActive && !root.sessionActive) root.backdropActive = false;
-            }
         }
     }
 
@@ -321,12 +271,19 @@ ShellRoot {
         onTriggered: allStreamProc.running = true
     }
 
+    function msUntilNextMinute() {
+        const now = new Date();
+        return Math.max(250, (60 - now.getSeconds()) * 1000 - now.getMilliseconds() + 50);
+    }
+
     Timer {
-        interval: 1000
+        id: clockTimer
+        interval: root.msUntilNextMinute()
         running: true
         repeat: true
         onTriggered: {
             root.clockText = Qt.formatDateTime(new Date(), "ddd d MMM  HH:mm");
+            interval = root.msUntilNextMinute();
         }
     }
 
@@ -1043,7 +1000,7 @@ ShellRoot {
         }
     }
 
-    // Native Wayland Outside-Click / Escape Dismiss Backdrop (persistent masked surface after warm-up)
+    // Native Wayland Outside-Click / Escape Dismiss Backdrop (only mapped while a menu/drawer is open)
     PanelWindow {
         id: dismissBackdrop
         anchors {
@@ -1056,13 +1013,13 @@ ShellRoot {
             left: 140
             top: 76
         }
-        visible: root.drawersPrewarmed || root.backdropActive
+        visible: overlayWindow.anyActive
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.namespace: "qs-backdrop"
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.keyboardFocus: (root.widgetsOpen || root.notifsOpen || root.sessionOpen || root.quickSettingsOpen) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-        mask: Region { item: root.backdropActive ? backdropHit : backdropEmpty }
+        mask: Region { item: overlayWindow.anyActive ? backdropHit : backdropEmpty }
 
         Item { id: backdropEmpty; width: 0; height: 0 }
         Item {
@@ -1082,9 +1039,11 @@ ShellRoot {
         }
     }
 
-    // Large Readable Widget Drawer (Overlay layer matching dock height)
+    // Consolidated Single-Surface Overlay Window (replaces 4 separate drawer/menu PanelWindows)
     PanelWindow {
-        id: widgetsPopup
+        id: overlayWindow
+        readonly property bool anyActive: root.widgetsActive || root.notifsActive || root.quickSettingsActive || root.sessionActive
+
         anchors {
             left: true
             top: true
@@ -1096,152 +1055,125 @@ ShellRoot {
             bottom: 12
         }
         implicitWidth: 844
-        visible: (root.drawersPrewarmed && widgetsLoader.status === Loader.Ready) || root.widgetsActive
+        visible: overlayWindow.anyActive
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.namespace: "qs-drawer"
+        WlrLayershell.namespace: "qs-overlay"
         WlrLayershell.layer: WlrLayer.Overlay
-        mask: Region { item: root.widgetsActive ? widgetsHit : widgetsEmpty }
+        WlrLayershell.keyboardFocus: (root.widgetsOpen || root.notifsOpen || root.sessionOpen || root.quickSettingsOpen) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+        mask: Region { item: root.sessionActive ? sessionContainer : (overlayWindow.anyActive ? overlayHit : overlayEmpty) }
 
-        Item { id: widgetsEmpty; width: 0; height: 0 }
-        Item { id: widgetsHit; anchors.fill: parent }
-
-        Loader {
-            id: widgetsLoader
+        Item { id: overlayEmpty; width: 0; height: 0 }
+        Item {
+            id: overlayHit
             anchors.fill: parent
-            active: root.widgetsEverOpened
-            asynchronous: true
-            sourceComponent: Component {
-                WidgetsDrawerContent {
-                    hub: root.hub
-                    open: root.widgetsOpen
-                    onCloseRequested: root.closeWidgets()
+
+            // Widgets Drawer
+            Loader {
+                id: widgetsLoader
+                anchors {
+                    left: parent.left
+                    top: parent.top
+                    bottom: parent.bottom
+                }
+                width: 844
+                visible: root.widgetsActive
+                active: root.widgetsEverOpened
+                asynchronous: true
+                sourceComponent: Component {
+                    WidgetsDrawerContent {
+                        hub: root.hub
+                        open: true
+                        onCloseRequested: root.closeWidgets()
+                    }
+                }
+            }
+
+            // Notifications Drawer
+            Loader {
+                id: notifsLoader
+                anchors {
+                    left: parent.left
+                    top: parent.top
+                    bottom: parent.bottom
+                }
+                width: 844
+                visible: root.notifsActive
+                active: root.notifsEverOpened
+                asynchronous: true
+                sourceComponent: Component {
+                    NotificationsDrawerContent {
+                        hub: root.hub
+                        open: true
+                        onCloseRequested: root.closeNotifications()
+                    }
+                }
+            }
+
+            // Quick Settings Drawer
+            Loader {
+                id: quickSettingsLoader
+                anchors {
+                    left: parent.left
+                    top: parent.top
+                    bottom: parent.bottom
+                }
+                width: 844
+                visible: root.quickSettingsActive
+                active: root.quickSettingsEverOpened
+                asynchronous: true
+                sourceComponent: Component {
+                    QuickSettingsDrawerContent {
+                        hub: root.hub
+                        open: true
+                        volumePct: root.volumePct
+                        muted: root.muted
+                        batPct: root.batPct
+                        batStatus: root.batStatus
+                        tempC: root.tempC
+                        batWatts: root.batWatts
+                        clockText: root.clockText
+                        onCloseRequested: root.closeQuickSettings()
+                        onOpenWidgetsRequested: root.toggleWidgets()
+                        onOpenNotifsRequested: root.toggleNotifications()
+                        onSetVolumeRequested: pct => root.runCmd([root.qsGoBin, "audio", "set", String(pct)])
+                        onToggleMuteRequested: root.runCmd([root.qsGoBin, "audio", "mute"])
+                        onActionRequested: cmd => root.runCmd(cmd)
+                    }
+                }
+            }
+
+            // Raised Session Menu (Bottom-left)
+            Item {
+                id: sessionContainer
+                anchors {
+                    left: parent.left
+                    bottom: parent.bottom
+                }
+                width: 330
+                height: 330
+                visible: root.sessionActive
+
+                SessionMenuContent {
+                    anchors.fill: parent
+                    open: true
+                    items: [
+                        { label: "Reload Shell", icon: "", color: Theme.colBlue, cmd: ["sh", "-c", "$HOME/.config/quickshell/launch-wayland.sh &"] },
+                        { label: "Reload WM", icon: "", color: Theme.colTeal, cmd: ["swaymsg", "reload"] },
+                        { label: "Quit Wayland", icon: "", color: Theme.colRed, cmd: ["sh", "-c", "nohup \"$HOME/.config/quickshell/quit-wayland.sh\" >/dev/null 2>&1 &"] }
+                    ]
+                    onCloseRequested: root.closeSession()
+                    onActionTriggered: cmd => {
+                        root.closeSession();
+                        root.runCmd(cmd);
+                    }
                 }
             }
         }
-    }
 
-    // Android Notifications Drawer (Same size as Widget Hub)
-    PanelWindow {
-        id: notifsPopup
-        anchors {
-            left: true
-            top: true
-            bottom: true
-        }
-        margins {
-            left: 140
-            top: 76
-            bottom: 12
-        }
-        implicitWidth: 844
-        visible: (root.drawersPrewarmed && notifsLoader.status === Loader.Ready) || root.notifsActive
-        color: "transparent"
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.namespace: "qs-drawer"
-        WlrLayershell.layer: WlrLayer.Overlay
-        mask: Region { item: root.notifsActive ? notifsHit : notifsEmpty }
-
-        Item { id: notifsEmpty; width: 0; height: 0 }
-        Item { id: notifsHit; anchors.fill: parent }
-
-        Loader {
-            id: notifsLoader
-            anchors.fill: parent
-            active: root.notifsEverOpened
-            asynchronous: true
-            sourceComponent: Component {
-                NotificationsDrawerContent {
-                    hub: root.hub
-                    open: root.notifsOpen
-                    onCloseRequested: root.closeNotifications()
-                }
-            }
-        }
-    }
-
-    // Quick Settings Drawer (keyboard-toggled, Samsung One UI–inspired, same size as other drawers)
-    PanelWindow {
-        id: quickSettingsPopup
-        anchors {
-            left: true
-            top: true
-            bottom: true
-        }
-        margins {
-            left: 140
-            top: 76
-            bottom: 12
-        }
-        implicitWidth: 844
-        visible: (root.drawersPrewarmed && quickSettingsLoader.status === Loader.Ready) || root.quickSettingsActive
-        color: "transparent"
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.namespace: "qs-drawer"
-        WlrLayershell.layer: WlrLayer.Overlay
-        mask: Region { item: root.quickSettingsActive ? quickSettingsHit : quickSettingsEmpty }
-
-        Item { id: quickSettingsEmpty; width: 0; height: 0 }
-        Item { id: quickSettingsHit; anchors.fill: parent }
-
-        Loader {
-            id: quickSettingsLoader
-            anchors.fill: parent
-            active: root.quickSettingsEverOpened
-            asynchronous: true
-            sourceComponent: Component {
-                QuickSettingsDrawerContent {
-                    hub: root.hub
-                    open: root.quickSettingsOpen
-                    volumePct: root.volumePct
-                    muted: root.muted
-                    batPct: root.batPct
-                    batStatus: root.batStatus
-                    tempC: root.tempC
-                    batWatts: root.batWatts
-                    clockText: root.clockText
-                    onCloseRequested: root.closeQuickSettings()
-                    onOpenWidgetsRequested: root.toggleWidgets()
-                    onOpenNotifsRequested: root.toggleNotifications()
-                    onSetVolumeRequested: pct => root.runCmd([root.qsGoBin, "audio", "set", String(pct)])
-                    onToggleMuteRequested: root.runCmd([root.qsGoBin, "audio", "mute"])
-                    onActionRequested: cmd => root.runCmd(cmd)
-                }
-            }
-        }
-    }
-
-    // Raised Session Menu (Bottom-left overlay)
-    PanelWindow {
-        id: sessionPopup
-        anchors {
-            left: true
-            bottom: true
-        }
-        margins {
-            left: 140
-            bottom: 12
-        }
-        implicitWidth: 330
-        implicitHeight: 330
-        visible: root.sessionActive
-        color: "transparent"
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.namespace: "qs-dock"
-        WlrLayershell.layer: WlrLayer.Overlay
-
-        SessionMenuContent {
-            open: root.sessionOpen
-            items: [
-                { label: "Reload Shell", icon: "", color: Theme.colBlue, cmd: ["sh", "-c", "$HOME/.config/quickshell/launch-wayland.sh &"] },
-                { label: "Reload WM", icon: "", color: Theme.colTeal, cmd: ["swaymsg", "reload"] },
-                { label: "Quit Wayland", icon: "", color: Theme.colRed, cmd: ["sh", "-c", "nohup \"$HOME/.config/quickshell/quit-wayland.sh\" >/dev/null 2>&1 &"] }
-            ]
-            onCloseRequested: root.closeSession()
-            onActionTriggered: cmd => {
-                root.closeSession();
-                root.runCmd(cmd);
-            }
+        Shortcut {
+            sequence: "Escape"
+            onActivated: root.closeAllMenus()
         }
     }
 }
